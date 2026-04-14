@@ -2,8 +2,17 @@
 mock T41
 */
 
+#include <Arduino.h>
+
 #include <SPI.h>
 #include <RA8875.h>
+
+#include "src\hardwareConfig.h"
+#include "src\hardware.h"
+
+#include "Display.h"
+
+#include "debug.h"
 
 #define TFT_CS                  5
 #define TFT_MOSI                26
@@ -28,6 +37,23 @@ const uint16_t gradient[] = {
   0xF87E, 0xF87E, 0xF87E, 0xF87E, 0xF88F, 0xF88F, 0xF88F
 };
 
+FLASHMEM void Splash() {
+  // 50 char max for 800x480 display with font scale = 1:
+  //                     "          1         2         3         4"
+  //                     "01234567890123456789012345678901234567890123456789";
+  const char*line1Txt = "T41-EP";
+  const char*line2Txt = "Version: "; // + VERSION
+  const char*line3Txt = "By: Terrance Robertson, KN6ZDE";
+  const char*line4Txt = "Based on design by: Al Peter, AC8GY and Jack Purdum, W8TEE";
+  const char*line5Txt = "";
+  //const char*line6Txt = "Property of:"; // line 7 MY_CALL
+
+  ClearScreen();
+  ShowSplash(line1Txt, line2Txt, line3Txt, line4Txt, line5Txt);
+  delay(1000);
+  ClearScreen();
+}
+
 void setup() {
   // set up display
   pinMode(TFT_MOSI, OUTPUT);
@@ -49,6 +75,27 @@ void setup() {
   tft.setRotation(0);
   tft.useLayers(true);
   tft.layerEffect(OR);
+
+  Splash();
+
+#ifdef PROFILER_ACTIVE
+  pinMode(PROFILER_PROCESS_PIN, OUTPUT);
+  digitalWrite(PROFILER_PROCESS_PIN, LOW);
+  pinMode(PROFILER_MAINLOOP_PIN, OUTPUT);
+  digitalWrite(PROFILER_MAINLOOP_PIN, LOW);
+  pinMode(PROFILER_DRAWFREQSPEC_PIN, OUTPUT);
+  digitalWrite(PROFILER_DRAWFREQSPEC_PIN, LOW);
+  pinMode(PROFILER_DRAWAUDIOSPEC_PIN, OUTPUT);
+  digitalWrite(PROFILER_DRAWAUDIOSPEC_PIN, LOW);
+  pinMode(PROFILER_FT8PROCESSBLOCK_PIN, OUTPUT);
+  digitalWrite(PROFILER_FT8PROCESSBLOCK_PIN, LOW);
+  pinMode(PROFILER_FT8GETDATA_PIN, OUTPUT);
+  digitalWrite(PROFILER_FT8GETDATA_PIN, LOW);
+  pinMode(PROFILER_FT8DECODE_PIN, OUTPUT);
+  digitalWrite(PROFILER_FT8DECODE_PIN, LOW);
+  pinMode(PROFILER_FT8_TX_PIN, OUTPUT);
+  digitalWrite(PROFILER_FT8_TX_PIN, LOW);
+#endif
 }
 
 #define SPECTRUM_RES 512
@@ -60,10 +107,17 @@ void loop()
   int wfGradIndex;
   uint16_t waterfall[SPECTRUM_RES];
 
+  TOGGLEPROFILEPIN(PROFILER_MAINLOOP_PIN);
+
+  SETPROFILEPIN(PROFILER_PROCESS_PIN);
   for (int i = 0; i < SPECTRUM_RES - 1; i++) {
     data[i] = random(25,225);
   }
+  RESETPROFILEPIN(PROFILER_PROCESS_PIN);
+
   for (int i = 0; i < SPECTRUM_RES - 1; i++) {
+    TOGGLEPROFILEPIN(PROFILER_DRAWFREQSPEC_PIN);
+
     yPlot = data[i];
     y1Plot = data[i+1];
 
@@ -75,9 +129,18 @@ void loop()
     if(wfGradIndex > 116) wfGradIndex = 116;
     waterfall[i] = gradient[wfGradIndex];
 
+    TOGGLEPROFILEPIN(PROFILER_FT8PROCESSBLOCK_PIN);
+    tft.readStatus(); // this is blocking
+    TOGGLEPROFILEPIN(PROFILER_FT8PROCESSBLOCK_PIN);
+
     if(i<250) {
+      TOGGLEPROFILEPIN(PROFILER_DRAWAUDIOSPEC_PIN);
       tft.drawFastVLine(i+530, 225 - yOldPlot[i], yOldPlot[i], RA8875_BLACK);
       tft.drawFastVLine(i+530, 225 - yPlot, yPlot, RA8875_MAGENTA);
+
+      TOGGLEPROFILEPIN(PROFILER_FT8GETDATA_PIN);
+      tft.readStatus(); // this is blocking
+      TOGGLEPROFILEPIN(PROFILER_FT8GETDATA_PIN);
     }
 
     yOldPlot[i] = yPlot;
@@ -86,8 +149,12 @@ void loop()
   yOldPlot[SPECTRUM_RES - 1] = y1Plot;
 
   tft.BTE_move(0, 250, SPECTRUM_RES, 230, 0, 250 + 1, 1, 2);
-  tft.readStatus();
+  TOGGLEPROFILEPIN(PROFILER_FT8PROCESSBLOCK_PIN);
+  tft.readStatus(); // this is blocking
+  TOGGLEPROFILEPIN(PROFILER_FT8PROCESSBLOCK_PIN);
   tft.BTE_move(0, 250, SPECTRUM_RES, 230, 0, 250 + 1, 2);
-  tft.readStatus();
+  TOGGLEPROFILEPIN(PROFILER_FT8GETDATA_PIN);
+  tft.readStatus(); // this is blocking
+  TOGGLEPROFILEPIN(PROFILER_FT8GETDATA_PIN);
   tft.writeRect(0, 250, SPECTRUM_RES, 1, waterfall);
 }
